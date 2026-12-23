@@ -20,6 +20,17 @@ class MockStorage {
   }
 }
 
+test('JayDBAuth resolves tenant slug, hostname, and full URL', () => {
+  const fromSlug = new JayDBAuth({ tenant: 'acme', clientId: 'app-1', storage: new MockStorage() });
+  assert.equal(fromSlug.issuer, 'https://acme.jaydb.com');
+
+  const fromHost = new JayDBAuth({ tenant: 'acme.jaydb.com/', clientId: 'app-1', storage: new MockStorage() });
+  assert.equal(fromHost.issuer, 'https://acme.jaydb.com');
+
+  const fromUrl = new JayDBAuth({ tenant: 'https://id.example.com/', clientId: 'app-1', storage: new MockStorage() });
+  assert.equal(fromUrl.issuer, 'https://id.example.com');
+});
+
 test('JayDBAuth signIn generates PKCE parameters and stashes state', async () => {
   const storage = new MockStorage();
   const auth = new JayDBAuth({

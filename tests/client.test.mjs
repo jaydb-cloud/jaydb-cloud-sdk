@@ -25,13 +25,24 @@ test('unquoteETag strips quotes and weak tags', () => {
   assert.equal(unquoteETag(undefined), null);
 });
 
-test('JayDBClient constructor requires baseUrl and namespace', () => {
-  assert.throws(() => new JayDBClient({}), /baseUrl is required/);
+test('JayDBClient constructor requires baseUrl or tenant and namespace', () => {
+  assert.throws(() => new JayDBClient({}), /baseUrl or tenant is required/);
   assert.throws(() => new JayDBClient({ baseUrl: 'https://test.jaydb.com' }), /namespace is required/);
   assert.throws(
     () => new JayDBClient({ baseUrl: 'https://test.jaydb.com', namespace: 'test' }),
     /auth, getToken, or token is required for OIDC authentication/,
   );
+});
+
+test('JayDBClient resolves tenant slug, hostname, and full URL', () => {
+  const fromSlug = new JayDB({ tenant: 'acme', namespace: 'app', token: 'tok' });
+  assert.equal(fromSlug.baseUrl, 'https://acme.jaydb.com');
+
+  const fromHost = new JayDB({ tenant: 'acme.jaydb.com/', namespace: 'app', token: 'tok' });
+  assert.equal(fromHost.baseUrl, 'https://acme.jaydb.com');
+
+  const fromUrl = new JayDB({ tenant: 'https://custom.example.com/', namespace: 'app', token: 'tok' });
+  assert.equal(fromUrl.baseUrl, 'https://custom.example.com');
 });
 
 test('JayDBClient GET document with mock fetch', async () => {

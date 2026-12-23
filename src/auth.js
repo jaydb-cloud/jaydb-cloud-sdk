@@ -91,6 +91,15 @@ function cleanUrl() {
   }
 }
 
+function normalizeTenantUrl(tenant) {
+  if (!tenant) return null;
+  const raw = String(tenant).trim().replace(/\/+$/, '');
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.includes('.')) return `https://${raw}`;
+  return `https://${raw}.jaydb.com`;
+}
+
 /**
  * JayDBAuth manages OIDC PKCE authentication against a JayDB Cloud tenant.
  */
@@ -98,13 +107,14 @@ export class JayDBAuth {
   /**
    * @param {object} [opts]
    * @param {string} [opts.issuer] - Tenant OIDC issuer, e.g. "https://acme.jaydb.com"
+   * @param {string} [opts.tenant] - Tenant slug (e.g. "acme") or hostname; shorthand for `issuer`
    * @param {string} [opts.clientId] - Registered public application client ID
    * @param {string} [opts.redirectUri] - OAuth redirect URI (defaults to current page origin+path)
    * @param {string[]} [opts.scopes=['openid', 'profile', 'email']] - Default requested scopes
    * @param {Storage} [opts.storage] - Storage provider (defaults to window.sessionStorage)
    */
-  constructor({ issuer, clientId, redirectUri, scopes = ['openid', 'profile', 'email'], storage } = {}) {
-    this.issuer = issuer ? String(issuer).replace(/\/+$/, '') : null;
+  constructor({ issuer, tenant, clientId, redirectUri, scopes = ['openid', 'profile', 'email'], storage } = {}) {
+    this.issuer = issuer ? String(issuer).replace(/\/+$/, '') : normalizeTenantUrl(tenant);
     this.clientId = clientId || null;
     this.redirectUri = redirectUri || null;
     this.scopes = scopes;
@@ -120,7 +130,7 @@ export class JayDBAuth {
    * @param {string} [issuer]
    */
   async discover(issuer = this.issuer) {
-    const iss = issuer ? String(issuer).replace(/\/+$/, '') : this.issuer;
+    const iss = issuer ? normalizeTenantUrl(issuer) : this.issuer;
     if (!iss) throw new AuthError('OIDC issuer is required for discovery.');
 
     const url = `${iss}/.well-known/openid-configuration`;
@@ -136,6 +146,7 @@ export class JayDBAuth {
    *
    * @param {object} [opts]
    * @param {string} [opts.issuer]
+   * @param {string} [opts.tenant]
    * @param {string} [opts.clientId]
    * @param {string[]} [opts.scopes]
    * @param {string} [opts.redirectUri]
@@ -146,6 +157,7 @@ export class JayDBAuth {
    */
   async signIn({
     issuer = this.issuer,
+    tenant,
     clientId = this.clientId,
     scopes = this.scopes,
     redirectUri = this.redirectUri || defaultRedirectUri(),
@@ -153,10 +165,11 @@ export class JayDBAuth {
     context,
     autoRedirect = true,
   } = {}) {
-    if (!issuer) throw new AuthError('issuer is required for signIn');
+    const resolvedIssuer = issuer && !tenant ? normalizeTenantUrl(issuer) : normalizeTenantUrl(tenant) || this.issuer;
+    if (!resolvedIssuer) throw new AuthError('issuer or tenant is required for signIn');
     if (!clientId) throw new AuthError('clientId is required for signIn');
 
-    const cfg = await this.discover(issuer);
+    const cfg = await this.discover(resolvedIssuer);
     const verifier = randomString(32);
     const state = randomString(16);
 

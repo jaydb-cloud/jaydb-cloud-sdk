@@ -88,23 +88,33 @@ var JayDBCloud = (() => {
     if (!value) return null;
     return String(value).replace(/^W\//, "").replace(/^"/, "").replace(/"$/, "");
   }
+  function normalizeTenantUrl(tenant) {
+    if (!tenant) return null;
+    const raw = String(tenant).trim().replace(/\/+$/, "");
+    if (!raw) return null;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (raw.includes(".")) return `https://${raw}`;
+    return `https://${raw}.jaydb.com`;
+  }
   var JayDBClient = class {
     /**
      * @param {object} opts
-     * @param {string} opts.baseUrl - Tenant origin, e.g. "https://acme.jaydb.com"
+     * @param {string} [opts.baseUrl] - Tenant origin, e.g. "https://acme.jaydb.com"
+     * @param {string} [opts.tenant] - Tenant slug (e.g. "acme") or hostname; shorthand for `baseUrl`
      * @param {string} opts.namespace - Namespace name, e.g. "default"
      * @param {import('./auth.js').JayDBAuth} [opts.auth] - JayDBAuth instance managing the OIDC PKCE session
      * @param {function} [opts.getToken] - Sync or async `() => string | null` returning an access token
      * @param {string} [opts.token] - Static access token string
      * @param {typeof fetch} [opts.fetch] - Custom fetch implementation
      */
-    constructor({ baseUrl, namespace, auth, getToken, token, fetch: customFetch } = {}) {
-      if (!baseUrl) throw new Error("jaydb: baseUrl is required");
+    constructor({ baseUrl, tenant, namespace, auth, getToken, token, fetch: customFetch } = {}) {
+      const resolvedBaseUrl = baseUrl ? String(baseUrl).replace(/\/+$/, "") : normalizeTenantUrl(tenant);
+      if (!resolvedBaseUrl) throw new Error("jaydb: baseUrl or tenant is required");
       if (!namespace) throw new Error("jaydb: namespace is required");
       if (!auth && !getToken && !token) {
         throw new Error("jaydb: auth, getToken, or token is required for OIDC authentication");
       }
-      this.baseUrl = String(baseUrl).replace(/\/+$/, "");
+      this.baseUrl = resolvedBaseUrl;
       this.namespace = namespace;
       this.auth = auth ?? null;
       this.getToken = getToken ?? (token ? () => token : null);
@@ -410,17 +420,26 @@ var JayDBCloud = (() => {
     } catch {
     }
   }
+  function normalizeTenantUrl2(tenant) {
+    if (!tenant) return null;
+    const raw = String(tenant).trim().replace(/\/+$/, "");
+    if (!raw) return null;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (raw.includes(".")) return `https://${raw}`;
+    return `https://${raw}.jaydb.com`;
+  }
   var JayDBAuth = class {
     /**
      * @param {object} [opts]
      * @param {string} [opts.issuer] - Tenant OIDC issuer, e.g. "https://acme.jaydb.com"
+     * @param {string} [opts.tenant] - Tenant slug (e.g. "acme") or hostname; shorthand for `issuer`
      * @param {string} [opts.clientId] - Registered public application client ID
      * @param {string} [opts.redirectUri] - OAuth redirect URI (defaults to current page origin+path)
      * @param {string[]} [opts.scopes=['openid', 'profile', 'email']] - Default requested scopes
      * @param {Storage} [opts.storage] - Storage provider (defaults to window.sessionStorage)
      */
-    constructor({ issuer, clientId, redirectUri, scopes = ["openid", "profile", "email"], storage } = {}) {
-      this.issuer = issuer ? String(issuer).replace(/\/+$/, "") : null;
+    constructor({ issuer, tenant, clientId, redirectUri, scopes = ["openid", "profile", "email"], storage } = {}) {
+      this.issuer = issuer ? String(issuer).replace(/\/+$/, "") : normalizeTenantUrl2(tenant);
       this.clientId = clientId || null;
       this.redirectUri = redirectUri || null;
       this.scopes = scopes;
@@ -434,7 +453,7 @@ var JayDBCloud = (() => {
      * @param {string} [issuer]
      */
     async discover(issuer = this.issuer) {
-      const iss = issuer ? String(issuer).replace(/\/+$/, "") : this.issuer;
+      const iss = issuer ? normalizeTenantUrl2(issuer) : this.issuer;
       if (!iss) throw new AuthError("OIDC issuer is required for discovery.");
       const url = `${iss}/.well-known/openid-configuration`;
       const res = await fetch(url, { mode: "cors" });
@@ -448,6 +467,7 @@ var JayDBCloud = (() => {
      *
      * @param {object} [opts]
      * @param {string} [opts.issuer]
+     * @param {string} [opts.tenant]
      * @param {string} [opts.clientId]
      * @param {string[]} [opts.scopes]
      * @param {string} [opts.redirectUri]
@@ -458,6 +478,7 @@ var JayDBCloud = (() => {
      */
     async signIn({
       issuer = this.issuer,
+      tenant,
       clientId = this.clientId,
       scopes = this.scopes,
       redirectUri = this.redirectUri || defaultRedirectUri(),
@@ -465,9 +486,10 @@ var JayDBCloud = (() => {
       context,
       autoRedirect = true
     } = {}) {
-      if (!issuer) throw new AuthError("issuer is required for signIn");
+      const resolvedIssuer = issuer && !tenant ? normalizeTenantUrl2(issuer) : normalizeTenantUrl2(tenant) || this.issuer;
+      if (!resolvedIssuer) throw new AuthError("issuer or tenant is required for signIn");
       if (!clientId) throw new AuthError("clientId is required for signIn");
-      const cfg = await this.discover(issuer);
+      const cfg = await this.discover(resolvedIssuer);
       const verifier = randomString(32);
       const state = randomString(16);
       this.storage.setItem(VERIFIER_KEY, verifier);

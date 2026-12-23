@@ -31,24 +31,39 @@ export function unquoteETag(value) {
   return String(value).replace(/^W\//, '').replace(/^"/, '').replace(/"$/, '');
 }
 
+/**
+ * Resolve a tenant slug, hostname, or full URL into a normalized base URL.
+ * e.g. "acme" -> "https://acme.jaydb.com"
+ */
+function normalizeTenantUrl(tenant) {
+  if (!tenant) return null;
+  const raw = String(tenant).trim().replace(/\/+$/, '');
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.includes('.')) return `https://${raw}`;
+  return `https://${raw}.jaydb.com`;
+}
+
 export class JayDBClient {
   /**
    * @param {object} opts
-   * @param {string} opts.baseUrl - Tenant origin, e.g. "https://acme.jaydb.com"
+   * @param {string} [opts.baseUrl] - Tenant origin, e.g. "https://acme.jaydb.com"
+   * @param {string} [opts.tenant] - Tenant slug (e.g. "acme") or hostname; shorthand for `baseUrl`
    * @param {string} opts.namespace - Namespace name, e.g. "default"
    * @param {import('./auth.js').JayDBAuth} [opts.auth] - JayDBAuth instance managing the OIDC PKCE session
    * @param {function} [opts.getToken] - Sync or async `() => string | null` returning an access token
    * @param {string} [opts.token] - Static access token string
    * @param {typeof fetch} [opts.fetch] - Custom fetch implementation
    */
-  constructor({ baseUrl, namespace, auth, getToken, token, fetch: customFetch } = {}) {
-    if (!baseUrl) throw new Error('jaydb: baseUrl is required');
+  constructor({ baseUrl, tenant, namespace, auth, getToken, token, fetch: customFetch } = {}) {
+    const resolvedBaseUrl = baseUrl ? String(baseUrl).replace(/\/+$/, '') : normalizeTenantUrl(tenant);
+    if (!resolvedBaseUrl) throw new Error('jaydb: baseUrl or tenant is required');
     if (!namespace) throw new Error('jaydb: namespace is required');
     if (!auth && !getToken && !token) {
       throw new Error('jaydb: auth, getToken, or token is required for OIDC authentication');
     }
 
-    this.baseUrl = String(baseUrl).replace(/\/+$/, '');
+    this.baseUrl = resolvedBaseUrl;
     this.namespace = namespace;
     this.auth = auth ?? null;
     this.getToken = getToken ?? (token ? () => token : null);
