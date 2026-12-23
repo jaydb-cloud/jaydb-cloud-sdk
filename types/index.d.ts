@@ -15,7 +15,8 @@ export interface ClientStats {
 }
 
 export interface JayDBClientOptions {
-  baseUrl: string;
+  baseUrl?: string;
+  tenant?: string;
   namespace: string;
   auth?: JayDBAuth | null;
   getToken?: (() => string | null | Promise<string | null>) | null;
@@ -110,6 +111,7 @@ export function unquoteETag(value: string | null | undefined): string | null;
 
 export interface AuthOptions {
   issuer?: string;
+  tenant?: string;
   clientId?: string;
   redirectUri?: string;
   scopes?: string[];
@@ -118,6 +120,7 @@ export interface AuthOptions {
 
 export interface SignInOptions {
   issuer?: string;
+  tenant?: string;
   clientId?: string;
   scopes?: string[];
   redirectUri?: string;
